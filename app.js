@@ -870,11 +870,14 @@ Object.assign(Q, {
           <div class="msg me"><div class="bub">${esc(p.ex[0])}</div><span class="av kid">我</span></div></div>` : ''}
         <div class="msg ai solo"><span class="av bot">Robo</span><div class="bub"><div>${esc(ai)}</div><div class="zh">${esc(t.zh)}</div>
           <div class="tools"><button class="mini" data-say="${esc(ai)}"><i class="ic ic-say"></i></button><button class="mini" data-say="${esc(ai)}" data-slow="1">慢速</button><button class="mini" data-zh>中文</button></div></div></div>
-        ${hintHtml(h, t.ex, false)}`;
+        <div class="hint-wrap"><button type="button" class="mini" data-hint>需要提示？</button><div class="hint-fold" hidden>${hintHtml(h, t.ex, false)}</div></div>`;
       setTimeout(() => speak(ai), 350);
       $('[data-zh]', el).onclick = () => { const z = $('.msg.solo .zh', el); z.hidden = !z.hidden; };
-      typeAnswer(el, v => accepts(t.keys, v), done, { head: '可以這樣回答：', okHead: '參考說法：', en: t.ex[0], zh: t.zh }, { ph: h ? h.pat.split(' / ')[0] : '用英文回答…', mic: true });
+      // 預設不給句型和字庫，讓學生自己看 Robo 的問題自由回答；真的不會再按「需要提示？」
+      typeAnswer(el, v => accepts(t.keys, v), done, { head: '可以這樣回答：', okHead: '參考說法：', en: t.ex[0], zh: t.zh }, { ph: '用英文回答 Robo 的問題…', mic: true });
       bindHint($('.hint-box', el), () => $('.type-in', el), h);
+      const hb = $('[data-hint]', el);
+      hb.onclick = () => { $('.hint-fold', el).hidden = false; hb.remove(); };
     },
   },
   makeSentence: {
@@ -1241,7 +1244,7 @@ function runQuiz(o) {
           ${rev.note ? `<details class="note"><summary>看內容／解析</summary>${esc(rev.note)}</details>` : ''}
         </div>
         <button class="btn primary big" data-next>${i + 1 < qs.length ? '下一題 →' : '看成績 '}</button>`;
-      if (rev.say !== false && rev.en) setTimeout(() => speak(rev.en), 500);
+      // 答完題不自動念出聲音；想聽的話，按答案旁邊的小喇叭／慢速
       const nb = $('[data-next]', foot);
       nb.onclick = () => { i++; next(); };
       setTimeout(() => { nb.focus({ preventScroll: true }); foot.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 60);
