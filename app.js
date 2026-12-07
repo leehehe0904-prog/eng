@@ -335,9 +335,9 @@ function toast(msg) {
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 2800);
 }
-function confetti() {
+function confetti(n = 40) {
   const colors = ['#ff6b6b', '#ffa94d', '#ffd43b', '#51cf66', '#4dabf7', '#9775fa', '#f783ac'];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < n; i++) {
     const s = document.createElement('span');
     s.className = 'confetti';
     s.style.left = Math.random() * 100 + 'vw';
@@ -1211,21 +1211,78 @@ document.addEventListener('keydown', e => {
   }
 });
 
+/* ---------- 答題小幫手「小冒」：會跳、會難過、會歡呼（自己畫的 SVG，不是表情符號） ---------- */
+const MASCOT = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <ellipse class="m-shadow" cx="32" cy="60" rx="15" ry="3" fill="rgba(0,0,0,.13)"/>
+  <g class="m-body">
+    <path d="M17 15 L13 3 L25 10 Z M47 15 L51 3 L39 10 Z" fill="#f76707"/>
+    <path d="M32 9c13 0 22 10 22 24s-9 23-22 23S10 47 10 33 19 9 32 9z" fill="#ffa94d"/>
+    <path d="M32 33c8 0 13 5 13 12 0 6-6 9-13 9s-13-3-13-9c0-7 5-12 13-12z" fill="#fff4e6"/>
+    <g class="m-eyes"><circle cx="24" cy="29" r="3.6" fill="#343a40"/><circle cx="40" cy="29" r="3.6" fill="#343a40"/>
+      <circle cx="25.2" cy="27.8" r="1.2" fill="#fff"/><circle cx="41.2" cy="27.8" r="1.2" fill="#fff"/></g>
+    <path class="m-happy-eyes" d="M20 30q4-5 8 0M36 30q4-5 8 0" stroke="#343a40" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+    <circle cx="18.5" cy="36" r="3.2" fill="#ff8787" opacity=".55"/><circle cx="45.5" cy="36" r="3.2" fill="#ff8787" opacity=".55"/>
+    <path class="m-smile" d="M27 38q5 5 10 0" stroke="#343a40" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+    <path class="m-grin" d="M25.5 37h13q-1 7-6.5 7t-6.5-7z" fill="#c92a2a"/>
+    <path class="m-frown" d="M27.5 42q4.5-4.5 9 0" stroke="#343a40" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  </g></svg>`;
+const CHEER_START = ['準備好了嗎？出發！', '我們一起闖關吧！', '放輕鬆，慢慢想就好', '今天也一起加油！'];
+const CHEER_Q = ['這題你一定會！', '仔細看看題目喔', '慢慢想，不用急', '下一關來了！', '加油加油！', '相信自己！'];
+const CHEER_OK = ['答對了，好厲害！', '耶！你好棒！', '完全正確！', '太聰明了吧！', '對啦，好強！'];
+const CHEER_NO = ['差一點點！看看答案，下次就會了', '沒關係，錯了才學得會！', '哎呀！記住它，下次一定對', '不要緊，我們再接再厲！'];
+/** 答題後的動畫：小幫手的表情、星星飛進分數、連對、卡片晃一晃 */
+function cheerAnswer(ok, combo, score) {
+  const m = $('.mascot'), bub = $('.say-bub'), sc = $('.sc'), card = $('.qcard');
+  if (m) { m.className = 'mascot ' + (ok ? (combo >= 3 ? 'cheer' : 'happy') : 'sad'); }
+  if (bub) {
+    bub.textContent = ok ? (combo >= 3 ? `連對 ${combo} 題！你停不下來了！` : pick(CHEER_OK)) : pick(CHEER_NO);
+    bub.classList.remove('pop'); void bub.offsetWidth; bub.classList.add('pop');
+  }
+  if (!ok) {
+    if (card) { card.classList.remove('oops'); void card.offsetWidth; card.classList.add('oops'); }
+    if (sc) sc.textContent = '★ ' + score;
+    const cb = $('.combo'); if (cb) cb.hidden = true;
+    return;
+  }
+  // 星星從正確答案飛到右上角的分數
+  const from = $('.qbody .opt.right') || $('.qbody .type-in') || $('.qbody');
+  if (sc && from) {
+    const a = from.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    const s = document.createElement('span');
+    s.className = 'fly-star'; s.textContent = '★';
+    const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
+    s.style.left = x0 + 'px'; s.style.top = y0 + 'px';
+    document.body.appendChild(s);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      s.style.transform = `translate(${b.left + b.width / 2 - x0}px, ${b.top + b.height / 2 - y0}px) scale(.7) rotate(360deg)`;
+      s.style.opacity = '.3';
+    }));
+    setTimeout(() => { s.remove(); sc.textContent = '★ ' + score; sc.classList.remove('bump'); void sc.offsetWidth; sc.classList.add('bump'); }, 620);
+  }
+  // 連對 2 題以上出現「連對」徽章；3、5、8、10 題時灑一點彩帶
+  const cb = $('.combo');
+  if (cb && combo >= 2) { cb.hidden = false; cb.textContent = `連對 ${combo}`; cb.classList.remove('pop'); void cb.offsetWidth; cb.classList.add('pop'); }
+  if ([3, 5, 8, 10].includes(combo)) confetti(18);
+}
+
 function runQuiz(o) {
   const qs = o.questions ? o.questions : buildQs(o);
   if (!qs.length) { toast('題目不夠，換一個練習吧！'); o.back(); return; }
   if (o.resume) store.set('lastQuiz', { r: o.resume, title: o.title });   // 首頁的「繼續上次」
-  let i = 0, score = 0, graduated = 0, reviewOk = 0;
-  const wrong = [], sec = {};
+  let i = 0, score = 0, graduated = 0, reviewOk = 0, combo = 0, bestCombo = 0;
+  const wrong = [], sec = {}, res = [];
   next();
 
   function next() {
     if (i >= qs.length) return finish();
     const q = qs[i], T = Q[q.type];
+    // 關卡路線：答對的關卡亮綠色、答錯橘色、現在這一關會閃
+    const road = qs.map((_, k) => `<i class="${k < i ? (res[k] ? 'ok' : 'no') : k === i ? 'cur' : ''}"></i>`).join('');
     view(`${bar(esc(o.title))}
-      <div class="progress"><div style="width:${(i / qs.length) * 100}%"></div></div>
-      <div class="qmeta"><span>第 ${i + 1} / ${qs.length} 題・${T.label}</span><span class="sc">★ ${score}</span></div>
-      <div class="card qcard"><div class="qbody"></div><div class="qfoot"></div></div>`, o.back);
+      <div class="road">${road}</div>
+      <div class="qmeta"><span>第 ${i + 1} 關／共 ${qs.length} 關・${T.label}</span><span class="combo" hidden></span><span class="sc">★ ${score}</span></div>
+      <div class="buddy"><span class="mascot idle">${MASCOT}</span><span class="say-bub">${esc(i === 0 ? pick(CHEER_START) : combo >= 2 ? `已經連對 ${combo} 題了，繼續衝！` : pick(CHEER_Q))}</span></div>
+      <div class="card qcard enter"><div class="qbody"></div><div class="qfoot"></div></div>`, o.back);
     let answered = false;
     T.render($('.qbody'), q, (ok, rev) => {
       if (answered) return;
@@ -1236,14 +1293,16 @@ function runQuiz(o) {
       if (o.review && q._wk) { if (ok) reviewOk++; if (Wrong.hit(q._wk, ok)) graduated++; }   // 錯題複習
       else if (!ok) Wrong.add(q, o.title);                        // 答錯的題目收進錯題本
       sfx(ok);
-      $('.sc').textContent = '★ ' + score;
+      res[i] = ok;
+      combo = ok ? combo + 1 : 0; bestCombo = Math.max(bestCombo, combo);
+      cheerAnswer(ok, combo, score);
       const foot = $('.qfoot');
       foot.innerHTML = `<div class="feedback ${ok ? 'ok' : 'bad'}">
-          <div>${ok ? pick(PRAISE) + (rev.okHead ? ' ' + rev.okHead : '') : rev.head || '正確答案：'} <b>${esc(rev.en)}</b>${rev.say === false || !rev.en ? '' : ` ${sayMini(rev.en)}`}</div>
+          <div>${ok ? pick(PRAISE) + (rev.okHead ? ' ' + rev.okHead : '') : rev.head || '答案是：'} <b>${esc(rev.en)}</b>${rev.say === false || !rev.en ? '' : ` ${sayMini(rev.en)}`}</div>
           ${rev.zh ? `<div class="zh">${esc(rev.zh)}</div>` : ''}
-          ${rev.note ? `<details class="note"><summary>看內容／解析</summary>${esc(rev.note)}</details>` : ''}
+          ${rev.note ? `<details class="note"><summary>為什麼呢？點我看看</summary>${esc(rev.note)}</details>` : ''}
         </div>
-        <button class="btn primary big" data-next>${i + 1 < qs.length ? '下一題 →' : '看成績 '}</button>`;
+        <button class="btn primary big" data-next>${i + 1 < qs.length ? '下一關 →' : '看看我的成績！'}</button>`;
       // 答完題不自動念出聲音；想聽的話，按答案旁邊的小喇叭／慢速
       const nb = $('[data-next]', foot);
       nb.onclick = () => { i++; next(); };
@@ -1278,9 +1337,10 @@ function runQuiz(o) {
         ${fresh.length ? `<div class="new-badges"><b>獲得新徽章！</b>${fresh.map(b => badgeHtml(b)).join('')}</div>` : ''}
       </div>`;
     view(`${bar(esc(o.title))}<div class="card result">
-        <div class="big-stars">${'★'.repeat(st)}<span class="dim">${'★'.repeat(3 - st)}</span></div>
+        <div class="mascot big ${st >= 2 ? 'cheer' : st === 1 ? 'happy' : 'idle'}">${MASCOT}</div>
+        <div class="big-stars">${[0, 1, 2].map(k => `<span class="${k < st ? 'on' : 'dim'}" style="animation-delay:${0.25 + k * 0.25}s">★</span>`).join('')}</div>
         <h2>${msg}</h2>
-        <p class="score">答對 <b>${score}</b> / ${qs.length} 題（${pct} 分）</p>
+        <p class="score">答對 <b>${score}</b> / ${qs.length} 題（${pct} 分）${bestCombo >= 3 ? `・最長連對 <b>${bestCombo}</b> 題` : ''}</p>
         ${todayBox}
         ${mock}
         ${wrong.filter(w => w.en).length ? `<h4>再複習一下：</h4><ul class="review">${wrong.filter(w => w.en).map(w => `<li>${w.say === false ? '' : sayMini(w.en)} <b>${esc(w.en)}</b> <span>${esc(w.zh || '')}</span></li>`).join('')}</ul>` : ''}
@@ -2622,7 +2682,7 @@ Q.mcq = {
   render(el, q, done) {
     const it = q.item;
     el.innerHTML = `<div class="mcq-q">${esc(it.q).replace(/\n/g, '<br>')}</div>${it.hints && it.hints.length ? '<div class="hl"></div>' : ''}${optButtons(it.opts.map((o, i) => `<b>${ABC[i]}.</b> ${esc(o)}`), 'text-opts two')}`;
-    bindOpts(el, it.a, done, { head: '正確答案：', en: it.opts[it.a], zh: it.ex ? '解析：' + it.ex : '', say: false });
+    bindOpts(el, it.a, done, { head: '答案是：', en: it.opts[it.a], zh: it.ex ? '小解說：' + it.ex : '', say: false });
     if (it.hints && it.hints.length) hintLadder(el, it.hints.map(h => () => esc(h)));   // 數學：一步一步的解題提示
     if (q.pad) scratchPad(el);   // 數學：底下有計算紙
   },

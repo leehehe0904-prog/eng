@@ -785,3 +785,65 @@ body {
 /* ---------- AI 對話題：提示預設收起來 ---------- */
 .hint-wrap { margin: 10px 0 4px; text-align: center; }
 .hint-wrap .hint-fold { margin-top: 8px; text-align: left; }
+
+/* ---------- 有趣的答題：關卡路線、小幫手、彈跳、飛星星、連對 ---------- */
+.road { display: flex; gap: 5px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 4px 0 2px; }
+.road i { width: 22px; height: 10px; border-radius: 99px; background: #ece4d6; transition: background .3s, transform .3s; }
+.road i.ok { background: linear-gradient(90deg, #51cf66, #2f9e44); }
+.road i.no { background: #ffa94d; }
+.road i.cur { background: #845ef7; width: 34px; animation: roadPulse 1.2s ease-in-out infinite; }
+@keyframes roadPulse { 50% { transform: scaleY(1.5); box-shadow: 0 0 0 4px rgba(132, 94, 247, .2); } }
+
+.buddy { display: flex; align-items: center; gap: 10px; margin: 2px 4px 8px; min-height: 58px; }
+.mascot { width: 56px; height: 56px; flex-shrink: 0; display: inline-block; }
+.mascot svg { width: 100%; height: 100%; overflow: visible; }
+.mascot .m-body { transform-origin: 32px 56px; }
+.mascot .m-happy-eyes, .mascot .m-grin, .mascot .m-frown { display: none; }
+.mascot.idle .m-body { animation: mIdle 2.2s ease-in-out infinite; }
+.mascot.happy .m-body { animation: mJump .6s cubic-bezier(.3, 1.6, .5, 1) 2; }
+.mascot.cheer .m-body { animation: mCheer .8s ease-in-out infinite; }
+.mascot.happy .m-eyes, .mascot.cheer .m-eyes { display: none; }
+.mascot.happy .m-happy-eyes, .mascot.cheer .m-happy-eyes, .mascot.cheer .m-grin { display: inline; }
+.mascot.cheer .m-smile { display: none; }
+.mascot.sad .m-body { animation: mSad .9s ease-in-out; transform: translateY(3px) rotate(-6deg); }
+.mascot.sad .m-smile { display: none; }
+.mascot.sad .m-frown { display: inline; }
+.mascot.big { width: 96px; height: 96px; margin: 0 auto -6px; display: block; }
+@keyframes mIdle { 50% { transform: translateY(-4px) rotate(2deg); } }
+@keyframes mJump { 0% { transform: translateY(0) scale(1, 1); } 25% { transform: translateY(2px) scale(1.12, .88); } 55% { transform: translateY(-18px) scale(.94, 1.06); } 100% { transform: translateY(0) scale(1, 1); } }
+@keyframes mCheer { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-12px) rotate(-10deg); } 75% { transform: translateY(-12px) rotate(10deg); } }
+@keyframes mSad { 0% { transform: none; } 30% { transform: translateX(-5px) rotate(-8deg); } 60% { transform: translateX(4px) rotate(4deg); } 100% { transform: translateY(3px) rotate(-6deg); } }
+.say-bub { position: relative; background: #fff; border: 2px solid #ffd8a8; border-radius: 16px; padding: 7px 14px; font-weight: 700; color: #d9480f; font-size: 16px; box-shadow: 0 3px 0 #ffe8cc; }
+.say-bub::before { content: ''; position: absolute; left: -9px; top: 50%; margin-top: -7px; border: 7px solid transparent; border-right-color: #ffd8a8; border-left: 0; }
+.say-bub.pop { animation: bubPop .4s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes bubPop { from { transform: scale(.6); opacity: 0; } }
+
+.qcard.enter { animation: cardIn .45s cubic-bezier(.2, 1.3, .5, 1); }
+@keyframes cardIn { from { transform: translateY(26px) scale(.96); opacity: 0; } }
+.qcard.enter .opt { animation: optIn .4s cubic-bezier(.3, 1.5, .5, 1) both; }
+.qcard.enter .opt:nth-child(2) { animation-delay: .07s; } .qcard.enter .opt:nth-child(3) { animation-delay: .14s; }
+.qcard.enter .opt:nth-child(4) { animation-delay: .21s; } .qcard.enter .opt:nth-child(n+5) { animation-delay: .28s; }
+@keyframes optIn { from { transform: translateY(14px) scale(.85); opacity: 0; } }
+.opt:active:not(:disabled) { transform: scale(.95); }
+.opt.right { animation: rightPop .55s cubic-bezier(.3, 1.6, .5, 1); box-shadow: 0 0 0 4px rgba(64, 192, 87, .25); }
+@keyframes rightPop { 40% { transform: scale(1.08); } }
+.qcard.oops { animation: cardShake .45s; }
+@keyframes cardShake { 20%, 60% { transform: translateX(-8px) rotate(-.5deg); } 40%, 80% { transform: translateX(8px) rotate(.5deg); } }
+.feedback { animation: fbIn .35s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes fbIn { from { transform: translateY(10px) scale(.97); opacity: 0; } }
+
+.fly-star { position: fixed; z-index: 60; font-size: 34px; color: #fab005; text-shadow: 0 2px 0 #f08c00; pointer-events: none; margin: -20px 0 0 -14px;
+  transition: transform .6s cubic-bezier(.5, -0.3, .7, 1), opacity .6s; }
+.sc.bump { animation: scBump .45s cubic-bezier(.3, 1.8, .5, 1); display: inline-block; }
+@keyframes scBump { 40% { transform: scale(1.5); } }
+.combo { font-weight: 900; color: #fff; background: linear-gradient(90deg, #ff6b6b, #f76707); padding: 1px 12px; border-radius: 99px; font-size: 14px; }
+.combo.pop { animation: bubPop .4s cubic-bezier(.3, 1.8, .5, 1); }
+
+.big-stars span { display: inline-block; }
+.big-stars span.on { animation: starIn .6s cubic-bezier(.3, 1.8, .5, 1) both; }
+@keyframes starIn { from { transform: scale(0) rotate(-180deg); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .road i.cur, .mascot .m-body, .qcard.enter, .qcard.enter .opt, .opt.right, .qcard.oops, .feedback, .say-bub.pop, .combo.pop, .sc.bump, .big-stars span.on { animation: none !important; }
+  .fly-star { transition: none; }
+}
