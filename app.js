@@ -707,7 +707,7 @@ const Q = {
     make(c) { if (c.words.length < 4) return null; const a = pickW(c, c.words); return { key: a.en, a, opts: shuffle([a, ...sample(c.words.filter(w => w !== a), 3)]) }; },
     render(el, q, done) {
       el.innerHTML = `<p class="ask">這是什麼？選出正確的英文</p><div class="big-emo">${q.a.emoji}</div><div class="zh-big">${esc(q.a.zh)}</div><div class="hl"></div>${optButtons(q.opts.map(o => esc(o.en)), 'words')}`;
-      hintLadder(el, [() => `第一個字母是 <b>${esc(q.a.en[0])}</b>`, () => { speak(q.a.en); return '<i class="ic ic-say"></i> 聽聽看發音'; }]);
+      hintLadder(el, [() => `第一個字母是 <b>${esc(q.a.en[0])}</b>`, () => { speak(q.a.en); return `聽聽看發音 ${sayMini(q.a.en)}`; }]);
       bindOpts(el, q.opts.indexOf(q.a), done, wrev(q.a));
     },
   },
@@ -744,7 +744,7 @@ const Q = {
     render(el, q, done) {
       const shown = esc(q.a.en.slice(0, q.idx)) + '<span class="blank">_</span>' + esc(q.a.en.slice(q.idx + 1));
       el.innerHTML = `<p class="ask">少了哪一個字母？</p><div class="big-emo sm">${q.a.emoji}</div><div class="word-show">${shown}</div><div class="zh-big sm">${esc(q.a.zh)} <button class="mini" data-say="${esc(q.a.en)}"><i class="ic ic-say"></i></button></div><div class="hl"></div>${optButtons(q.opts.map(esc), 'letters')}`;
-      hintLadder(el, [() => { speak(q.a.en, 0.65); return '慢慢聽一次，注意空格那個音'; }]);
+      hintLadder(el, [() => { speak(q.a.en, 0.65); return `慢慢聽一次，注意空格那個音 ${sayMini(q.a.en)}`; }]);
       bindOpts(el, q.opts.indexOf(q.letter), done, wrev(q.a), i => { $('.blank', el).textContent = q.opts[i]; });
     },
   },
@@ -779,7 +779,7 @@ const Q = {
     },
     render(el, q, done) {
       el.innerHTML = `<p class="ask">選出正確的字填入空格</p><div class="sentence">${q.display}</div><div class="zh-big sm">${esc(q.s.zh)}</div><div class="hl"></div>${optButtons(q.opts.map(esc), 'words')}`;
-      hintLadder(el, [() => { speak(q.s.en); return '<i class="ic ic-say"></i> 聽整句話，找出空格的字'; }, () => `答案的第一個字母是 <b>${esc(q.ans[0])}</b>`, () => `答案有 <b>${q.ans.length}</b> 個字母`]);
+      hintLadder(el, [() => { speak(q.s.en); return `聽整句話，找出空格的字 ${sayMini(q.s.en)}`; }, () => `答案的第一個字母是 <b>${esc(q.ans[0])}</b>`, () => `答案有 <b>${q.ans.length}</b> 個字母`]);
       bindOpts(el, q.opts.indexOf(q.ans), done, { en: q.s.en, zh: q.s.zh }, i => { $('.blank', el).textContent = q.opts[i]; });
     },
   },
@@ -788,7 +788,7 @@ const Q = {
     make(c) { const ss = c.sentences.filter(s => { const n = tokens(s.en).length; return n >= 3 && n <= 12; }); if (!ss.length) return null; const s = pickS(c, ss); return { key: s.en, s }; },
     render(el, q, done) {
       el.innerHTML = `<p class="ask">把積木排成正確的句子</p><div class="zh-big">${esc(q.s.zh)} <button class="mini" data-say="${esc(q.s.en)}"><i class="ic ic-say"></i></button></div>`;
-      hintLadder(el, [() => `第一個字是 <b>${esc(tokens(q.s.en)[0])}</b>`, () => { speak(q.s.en); return '<i class="ic ic-say"></i> 聽整句，照順序排'; }, () => `前半句：<b>${esc(firstHalf(q.s.en))}</b>`]);
+      hintLadder(el, [() => `第一個字是 <b>${esc(tokens(q.s.en)[0])}</b>`, () => { speak(q.s.en); return `聽整句，照順序排 ${sayMini(q.s.en)}`; }, () => `前半句：<b>${esc(firstHalf(q.s.en))}</b>`]);
       blockPuzzle(el, tokens(q.s.en), done, { en: q.s.en, zh: q.s.zh }, { post: endPunct(q.s.en) });
     },
   },
@@ -807,7 +807,7 @@ const Q = {
     make(c) { if (c.sentences.length < 4) return null; const s = pickS(c, c.sentences); return { key: s.en, s, opts: shuffle([s, ...sample(c.sentences.filter(x => x !== s), 3)]) }; },
     render(el, q, done) {
       el.innerHTML = `<p class="ask">聽一聽，這句話是什麼意思？</p>${sayBtns(q.s.en)}<div class="hl"></div>${optButtons(q.opts.map(o => esc(o.zh)), 'zh-opts')}`;
-      hintLadder(el, [() => { speak(q.s.en, 0.65); return '慢慢再聽一次'; }, () => `英文句子：<b>${esc(q.s.en)}</b>`]);
+      hintLadder(el, [() => { speak(q.s.en, 0.65); return `慢慢再聽一次 ${sayMini(q.s.en)}`; }, () => `英文句子：<b>${esc(q.s.en)}</b>`]);
       setTimeout(() => speak(q.s.en), 350);
       bindOpts(el, q.opts.indexOf(q.s), done, { en: q.s.en, zh: q.s.zh });
     },
@@ -821,7 +821,7 @@ const Q = {
       hintLadder(el, [
         () => `每個字的第一個字母：<b class="mono">${esc(tokens(q.s.en).map(t => t[0] + '_'.repeat(t.length - 1)).join(' ') + endPunct(q.s.en))}</b>`,
         () => `會用到這些字（點一下加進去）：${shuffleDiff(tokens(q.s.en)).map(t => `<button type="button" class="wchip addw">${esc(t)}</button>`).join('')}`,
-        () => { speak(q.s.en); return '<i class="ic ic-say"></i> 聽整句（可以再按上面的提示重聽）'; },
+        () => { speak(q.s.en); return `聽整句（按喇叭可以重聽）${sayMini(q.s.en)}`; },
         () => `前半句：<b>${esc(firstHalf(q.s.en))}</b>`,
       ]);
       el.addEventListener('click', e => { const c = e.target.closest('.wchip.addw'); const inp = $('.type-in', el); if (c && inp && !inp.disabled) { inp.value = (inp.value.trim() + ' ' + c.textContent).trim(); inp.focus(); } });
