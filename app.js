@@ -50,12 +50,16 @@ const voicePref = () => {
   return p;
 };
 const isMulti = v => /multilingual/i.test(v.name);
+/** 語音音量 0～1（語音設定裡調整，預設 100%） */
+const voiceVol = () => { const v = voicePref().vol; return v == null ? 1 : Math.max(0, Math.min(1, +v)); };
 
 // 高品質男聲排序：越前面越好（只限純英文的聲音；多語言聲音念單一單字容易判斷錯語言）
 const MALE_RANK = [/\b(andrew|guy|christopher|brian|eric|roger|steffan|davis|tony|jason|ryan)\b.*(natural|online)/i,
   /(natural|online|neural).*(male|andrew|brian|guy|christopher|eric)/i, /google uk english male/i,
   /\b(aaron|evan|nathan|tom|alex|daniel|fred)\b.*(enhanced|premium)?/i, /\b(david|mark|george|james)\b/i, /(?<!fe)\bmale\b/i];
-const FEMALE_RANK = [/(aria|jenny|ava|emma|michelle|ana|sara|nancy|jane).*(natural|online)/i, /google us english/i,
+// 依序比對：先找 Aria、再找 Jenny…（Ana 是小孩的聲音，所以不放進來）
+const FEMALE_RANK = [/\baria\b.*(natural|online)/i, /\bjenny\b.*(natural|online)/i, /\bava\b.*(natural|online)/i, /\bemma\b.*(natural|online)/i,
+  /\bmichelle\b.*(natural|online)/i, /(sara|nancy|jane).*(natural|online)/i, /google us english/i,
   /\b(samantha|allison|ava|susan|zoe)\b/i, /\b(zira|hazel)\b/i, /female/i];
 function rankVoice(list, ranks) {
   for (const re of ranks) { const v = list.find(x => re.test(x.name)); if (v) return v; }
@@ -63,17 +67,23 @@ function rankVoice(list, ranks) {
 }
 function englishVoices() {
   if (!TTS) return [];
+  // 排序：美式自然語音 → 其他自然語音 → 其他美式 → 其他；多語言版本排後面（單字容易念錯）
+  const score = v => (/natural|online|neural|enhanced|premium|google/i.test(v.name) ? 4 : 0) + (/en[-_]US/i.test(v.lang) ? 2 : 0) - (/multilingual/i.test(v.name) ? 3 : 0);
   return speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang))
-    .sort((a, b) => (/natural|online|neural|enhanced|premium/i.test(b.name) - /natural|online|neural|enhanced|premium/i.test(a.name)) || a.name.localeCompare(b.name));
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
 }
+/** 自然語音（AI 神經網路語音）：Edge 的 Online (Natural)、Chrome 的 Google、Mac 的 Enhanced/Premium，發音比機械音標準很多 */
+const isNatural = v => /natural|online|neural|enhanced|premium|google/i.test(v.name);
 function pickVoices() {
   const en = englishVoices();
-  const us = en.filter(v => /en[-_]US/i.test(v.lang));
-  const usOne = us.filter(v => !isMulti(v)), enOne = en.filter(v => !isMulti(v));
+  const one = en.filter(v => !isMulti(v));
+  const us = one.filter(v => /en[-_]US/i.test(v.lang)), usNat = us.filter(isNatural);
   const pref = voicePref().name;
-  VOICE.m = (pref && en.find(v => v.name === pref)) || rankVoice(usOne, MALE_RANK) || rankVoice(enOne, MALE_RANK)
-    || rankVoice(us, MALE_RANK) || usOne[0] || enOne[0] || en[0] || null;
-  VOICE.f = rankVoice(usOne, FEMALE_RANK) || rankVoice(enOne, FEMALE_RANK) || rankVoice(us, FEMALE_RANK) || VOICE.m;
+  // 標準美式發音優先：美式自然男聲 → 美式自然語音（女聲也可以）→ Google US English → 其他美式 → 其他英文
+  VOICE.m = (pref && en.find(v => v.name === pref)) || rankVoice(usNat, MALE_RANK) || usNat[0]
+    || us.find(v => /google/i.test(v.name)) || rankVoice(us, MALE_RANK) || us[0]
+    || one.find(isNatural) || one[0] || en[0] || null;
+  VOICE.f = rankVoice(usNat, FEMALE_RANK) || usNat.find(v => v !== VOICE.m) || rankVoice(us, FEMALE_RANK) || VOICE.m;
 }
 if (TTS) { pickVoices(); speechSynthesis.onvoiceschanged = pickVoices; }
 
@@ -93,7 +103,7 @@ const clipFor = (text, who) => { const k = clipKey(who === 'W' ? 'f' : 'm', text
 function toParts(it) {
   const text = cleanForSpeech(it.text);
   if (!text) return [];
-  const rate = it.rate || 0.85, who = it.who;
+  const rate = it.rate || 0.92, who = it.who;
   const whole = clipFor(text, who);
   if (whole) return [{ url: whole, rate, text, who }];
   return text.split(/(?<=[.!?])\s+/).filter(Boolean).map(s => {
@@ -113,41 +123,79 @@ function stopSpeech() {
 /* ---------- 高清標準語音：Kokoro 在瀏覽器裡即時合成（美式發音，每台電腦聽起來都一樣） ----------
    第一次開啟要下載約 90 MB 模型，之後存在瀏覽器裡。沒開或還沒載好時用瀏覽器內建語音。 */
 const KOKORO_URL = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js';
-const HD = { tts: null, loading: null, cache: new Map(), pct: 0 };
+// 模型下載和聲音合成都放在背景執行緒（Web Worker）裡做，網頁不會因此卡住
+const HD_WORKER_SRC = `
+import { KokoroTTS } from '${KOKORO_URL}';
+let tts = null;
+self.onmessage = async e => {
+  const m = e.data;
+  try {
+    if (m.cmd === 'load') {
+      const files = {};
+      tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
+        dtype: 'q8', device: 'wasm',
+        progress_callback: r => {
+          if (r.status !== 'progress' || !r.total) return;
+          files[r.file] = [r.loaded, r.total];
+          const v = Object.values(files);
+          self.postMessage({ t: 'progress', pct: Math.round(v.reduce((s, x) => s + x[0], 0) / v.reduce((s, x) => s + x[1], 0) * 100) });
+        },
+      });
+      self.postMessage({ t: 'ready' });
+    } else if (m.cmd === 'gen') {
+      const a = await tts.generate(m.text, { voice: m.voice, speed: 0.95 });
+      self.postMessage({ t: 'audio', id: m.id, blob: a.toBlob() });
+    }
+  } catch (err) { self.postMessage({ t: 'error', id: m.id, msg: String((err && err.message) || err) }); }
+};`;
+const HD = { tts: null, worker: null, loading: null, cache: new Map(), pct: 0, seq: 0, pend: new Map(), onProg: null, ok: null, fail: null };
 const hdReady = () => voicePref().hd && HD.tts;
 function setHD(on) { const p = store.get('voice', { name: '', rate: 1 }); p.hd = on; store.set('voice', p); }
+function hdWorker() {
+  if (HD.worker) return HD.worker;
+  const w = new Worker(URL.createObjectURL(new Blob([HD_WORKER_SRC], { type: 'text/javascript' })), { type: 'module' });
+  w.onmessage = e => {
+    const m = e.data;
+    if (m.t === 'progress') { HD.pct = m.pct; HD.onProg && HD.onProg(m.pct); }
+    else if (m.t === 'ready') { HD.tts = true; HD.ok && HD.ok(true); }
+    else if (m.t === 'audio') { const p = HD.pend.get(m.id); if (p) { HD.pend.delete(m.id); p.ok(URL.createObjectURL(m.blob)); } }
+    else if (m.t === 'error') {
+      const p = m.id != null && HD.pend.get(m.id);
+      if (p) { HD.pend.delete(m.id); p.fail(new Error(m.msg)); }
+      else if (HD.fail) { HD.fail(new Error(m.msg)); w.terminate(); HD.worker = null; }
+    }
+  };
+  w.onerror = () => { if (HD.fail) HD.fail(new Error('高清語音無法在這個瀏覽器執行')); w.terminate(); HD.worker = null; };
+  return (HD.worker = w);
+}
 function loadHD(onProgress) {
-  if (HD.tts) return Promise.resolve(HD.tts);
+  if (HD.tts) return Promise.resolve(true);
+  HD.onProg = onProgress || HD.onProg;
   if (HD.loading) return HD.loading;
-  const files = {};
-  HD.loading = (async () => {
-    const { KokoroTTS } = await import(KOKORO_URL);
-    HD.tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
-      dtype: 'q8', device: 'wasm',
-      progress_callback: r => {
-        if (r.status !== 'progress' || !r.total) return;
-        files[r.file] = [r.loaded, r.total];
-        const v = Object.values(files), got = v.reduce((s, x) => s + x[0], 0), all = v.reduce((s, x) => s + x[1], 0);
-        HD.pct = Math.round((got / all) * 100);
-        onProgress && onProgress(HD.pct);
-      },
-    });
-    return HD.tts;
-  })();
+  HD.loading = new Promise((ok, fail) => {
+    HD.ok = ok; HD.fail = fail;
+    try { hdWorker().postMessage({ cmd: 'load' }); } catch (e) { fail(e); }
+  });
   HD.loading.catch(() => { }).finally(() => { HD.loading = null; });
   return HD.loading;
 }
 function hdAudio(text, who) {
   const key = (who === 'W' ? 'f|' : 'm|') + text;
   if (!HD.cache.has(key)) {
-    const p = HD.tts.generate(text, { voice: who === 'W' ? 'af_heart' : 'am_michael', speed: 0.95 })
-      .then(a => URL.createObjectURL(a.toBlob()));
+    const id = ++HD.seq;
+    const p = new Promise((ok, fail) => {
+      HD.pend.set(id, { ok, fail });
+      hdWorker().postMessage({ cmd: 'gen', id, text, voice: who === 'W' ? 'af_heart' : 'am_michael' });
+    });
     p.catch(() => HD.cache.delete(key));
     HD.cache.set(key, p);
     if (HD.cache.size > 300) HD.cache.delete(HD.cache.keys().next().value);
   }
   return HD.cache.get(key);
 }
+/** 高清語音最多等 2.5 秒；還沒合成好就先用瀏覽器語音念，不讓學生乾等 */
+const HD_WAIT_MS = 2500;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
 function playNext() {
   const gen = speechGen;
@@ -158,7 +206,8 @@ function playNext() {
   if (typeof p === 'function') { try { p(); } catch (e) { } return next(); }
   const playUrl = (url, base, fallback) => {
     audioEl.src = url;
-    audioEl.playbackRate = Math.max(0.5, ((p.rate || 0.85) / base) * (voicePref().rate || 1));
+    audioEl.playbackRate = Math.max(0.5, ((p.rate || 0.92) / base) * (voicePref().rate || 1));
+    audioEl.volume = voiceVol();
     audioEl.onended = next;
     audioEl.onerror = () => { if (gen === speechGen) fallback(); };
     audioEl.play().catch(() => { if (gen === speechGen) fallback(); });
@@ -168,7 +217,8 @@ function playNext() {
     // 單一個字後面加句點，語音才會完整、清楚地念出來
     const u = new SpeechSynthesisUtterance(/^[A-Za-z'-]+$/.test(p.tts) ? p.tts + '.' : p.tts);
     u.lang = 'en-US';
-    u.rate = (p.rate || 0.85) * (voicePref().rate || 1);
+    u.rate = (p.rate || 0.92) * (voicePref().rate || 1);
+    u.volume = voiceVol();
     const v = p.who === 'W' ? VOICE.f : VOICE.m;
     if (v) u.voice = v;
     if (p.who === 'W' && VOICE.f === VOICE.m) u.pitch = 1.3;
@@ -178,7 +228,7 @@ function playNext() {
   if (p.url) return playUrl(p.url, 0.85, () => { speechQ.unshift({ tts: p.text || '', rate: p.rate, who: p.who }); next(); });
   if (!p.tts) return next();
   if (hdReady()) {
-    hdAudio(p.tts, p.who)
+    withTimeout(hdAudio(p.tts, p.who), HD_WAIT_MS)
       .then(url => { if (gen === speechGen) playUrl(url, 0.85, browserTTS); })
       .catch(() => { if (gen === speechGen) browserTTS(); });
     return;
@@ -189,7 +239,7 @@ function playNext() {
 function speakSeq(items, onEnd, queue) {
   if (!queue) stopSpeech();
   const parts = items.flatMap(it => toParts(it));
-  if (hdReady()) parts.forEach(p => { if (p.tts) hdAudio(p.tts, p.who); });   // 先在背景合成，念起來不會卡
+  if (hdReady()) parts.filter(p => p.tts).slice(0, 3).forEach(p => hdAudio(p.tts, p.who));   // 先在背景合成前幾句，念起來比較順
   speechQ.push(...parts);
   if (onEnd) speechQ.push(onEnd);
   if (!speaking) setTimeout(playNext, queue ? 0 : 60);
@@ -198,10 +248,10 @@ const speak = (text, rate) => speakSeq([{ text, rate }]);
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-say]');
-  if (b) speak(b.dataset.say, b.dataset.slow ? 0.55 : 0.85);
+  if (b) speak(b.dataset.say, b.dataset.slow ? 0.65 : 0.92);
 });
-// 之前開過高清語音：開網頁時在背景自動載入（從瀏覽器快取，很快）
-if (voicePref().hd) setTimeout(() => loadHD().catch(() => { }), 1500);
+// 之前開過高清語音：開網頁幾秒後在背景執行緒自動載入，不會卡住畫面；載好之前先用瀏覽器語音
+if (voicePref().hd) setTimeout(() => loadHD().catch(() => { }), 3000);
 
 /** 語音設定視窗 */
 function voiceSettings() {
@@ -212,13 +262,14 @@ function voiceSettings() {
   d.innerHTML = `<div class="modal-card">
     <h3><i class="ic ic-say"></i> 語音設定</h3>
     <div class="hd-box">
-      <b>高清標準美式男聲（推薦）</b>
-      <small>用 AI 語音模型在電腦上合成，發音標準清楚，每個瀏覽器聽起來都一樣。第一次要下載約 90 MB，之後會記住。</small>
+      <b>高清標準美式男聲${vs.some(v => isNatural(v) && /en[-_]US/i.test(v.lang)) ? '' : '（推薦）'}</b>
+      <small>用 AI 語音模型在電腦上合成，每個瀏覽器聽起來都一樣。第一次要下載約 90 MB；在背景合成，不會卡住網頁，但比較慢的電腦合成要等一下，等不到時會先用瀏覽器的聲音念。${vs.some(v => isNatural(v) && /en[-_]US/i.test(v.lang)) ? '你的瀏覽器已經有標準的自然語音，不開也可以。' : ''}</small>
       <div class="hd-state"></div>
     </div>
-    <p class="note-s">沒開高清語音時，會用下面選的瀏覽器聲音。</p>
-    <label>瀏覽器聲音：<select data-v>${vs.map(v => `<option value="${esc(v.name)}" ${VOICE.m && v.name === VOICE.m.name ? 'selected' : ''}>${esc(v.name)}${isMulti(v) ? '（多語言，單字可能念錯）' : ''}</option>`).join('') || '<option>（這個瀏覽器沒有英文語音）</option>'}</select></label>
+    <p class="note-s">沒開高清語音時，會用下面選的瀏覽器聲音。${vs.some(v => isNatural(v) && /en[-_]US/i.test(v.lang)) ? '已經幫你選好發音最標準的「自然語音」。' : '<b class="r">這台電腦的瀏覽器沒有自然語音，發音會比較像機器人，建議開啟上面的高清語音，或改用 Microsoft Edge 瀏覽器。</b>'}</p>
+    <label>瀏覽器聲音：<select data-v>${vs.map(v => `<option value="${esc(v.name)}" ${VOICE.m && v.name === VOICE.m.name ? 'selected' : ''}>${esc(v.name)}${isMulti(v) ? '（多語言，單字可能念錯）' : isNatural(v) ? (/en[-_]US/i.test(v.lang) ? '（自然語音・美式，推薦）' : '（自然語音）') : '（機械音，比較不標準）'}</option>`).join('') || '<option>（這個瀏覽器沒有英文語音）</option>'}</select></label>
     <label>速度：<select data-r>${[[0.8, '慢一點'], [1, '正常'], [1.15, '快一點']].map(([r, t]) => `<option value="${r}" ${+pref.rate === r ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="vol-row">音量：<input type="range" data-vol min="0" max="100" step="5" value="${Math.round(voiceVol() * 100)}"><b class="vol-n">${Math.round(voiceVol() * 100)}%</b></label>
     <div class="row center"><button class="btn" data-test>試聽</button><button class="btn primary" data-ok>完成</button></div>
   </div>`;
   document.body.appendChild(d);
@@ -245,10 +296,14 @@ function voiceSettings() {
   }, 700);
   const save = () => {
     const old = store.get('voice', {});
-    store.set('voice', { ...old, name: $('[data-v]', d).value, rate: +$('[data-r]', d).value, sure: true });
+    store.set('voice', { ...old, name: $('[data-v]', d).value, rate: +$('[data-r]', d).value, vol: +$('[data-vol]', d).value / 100, sure: true });
     pickVoices();
   };
   $('[data-v]', d).onchange = save; $('[data-r]', d).onchange = save;
+  // 音量：拉動時馬上更新數字，放開時存起來並念一小句讓學生聽聽看大小
+  const vol = $('[data-vol]', d), volN = $('.vol-n', d);
+  vol.oninput = () => { volN.textContent = vol.value + '%'; audioEl.volume = vol.value / 100; };
+  vol.onchange = () => { save(); if (+vol.value > 0) speak('Hello!'); };
   $('[data-test]', d).onclick = () => { save(); speakSeq([{ text: 'Hello! I am Robo. Let us learn English together.' }]); };
   $('[data-ok]', d).onclick = () => { save(); d.remove(); };
   d.onclick = e => { if (e.target === d) d.remove(); };
@@ -689,7 +744,7 @@ const Q = {
     render(el, q, done) {
       const shown = esc(q.a.en.slice(0, q.idx)) + '<span class="blank">_</span>' + esc(q.a.en.slice(q.idx + 1));
       el.innerHTML = `<p class="ask">少了哪一個字母？</p><div class="big-emo sm">${q.a.emoji}</div><div class="word-show">${shown}</div><div class="zh-big sm">${esc(q.a.zh)} <button class="mini" data-say="${esc(q.a.en)}"><i class="ic ic-say"></i></button></div><div class="hl"></div>${optButtons(q.opts.map(esc), 'letters')}`;
-      hintLadder(el, [() => { speak(q.a.en, 0.55); return '慢慢聽一次，注意空格那個音'; }]);
+      hintLadder(el, [() => { speak(q.a.en, 0.65); return '慢慢聽一次，注意空格那個音'; }]);
       bindOpts(el, q.opts.indexOf(q.letter), done, wrev(q.a), i => { $('.blank', el).textContent = q.opts[i]; });
     },
   },
@@ -752,7 +807,7 @@ const Q = {
     make(c) { if (c.sentences.length < 4) return null; const s = pickS(c, c.sentences); return { key: s.en, s, opts: shuffle([s, ...sample(c.sentences.filter(x => x !== s), 3)]) }; },
     render(el, q, done) {
       el.innerHTML = `<p class="ask">聽一聽，這句話是什麼意思？</p>${sayBtns(q.s.en)}<div class="hl"></div>${optButtons(q.opts.map(o => esc(o.zh)), 'zh-opts')}`;
-      hintLadder(el, [() => { speak(q.s.en, 0.55); return '慢慢再聽一次'; }, () => `英文句子：<b>${esc(q.s.en)}</b>`]);
+      hintLadder(el, [() => { speak(q.s.en, 0.65); return '慢慢再聽一次'; }, () => `英文句子：<b>${esc(q.s.en)}</b>`]);
       setTimeout(() => speak(q.s.en), 350);
       bindOpts(el, q.opts.indexOf(q.s), done, { en: q.s.en, zh: q.s.zh });
     },
@@ -849,7 +904,7 @@ Object.assign(Q, {
         }
         sl = sr = null;
       };
-      $$('.m-l', el).forEach(b => b.onclick = () => { $$('.m-l', el).forEach(x => x.classList.remove('sel')); b.classList.add('sel'); sl = +b.dataset.i; speak(q.L[sl].en); tryMatch(); });
+      $$('.m-l', el).forEach(b => b.onclick = () => { $$('.m-l', el).forEach(x => x.classList.remove('sel')); b.classList.add('sel'); sl = +b.dataset.i; tryMatch(); });   // 點卡片不念出聲音
       $$('.m-r', el).forEach(b => b.onclick = () => { $$('.m-r', el).forEach(x => x.classList.remove('sel')); b.classList.add('sel'); sr = +b.dataset.i; tryMatch(); });
     },
   },
@@ -1058,7 +1113,7 @@ function buildQs(o) {
    學習紀錄：連續天數、今日目標、成就徽章、錯題本、繼續上次
    （存在這台電腦，每個登入的人各自一份）
    ========================================================= */
-const DAY_GOAL = 20;   // 一天答 20 題就達成今日目標
+const DAY_GOAL = 100;   // 一天答 100 題就達成今日目標
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const BADGES = [
@@ -2879,8 +2934,10 @@ function speakZh(text) {
   if (!TTS) return;
   stopSpeech();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'zh-TW'; u.rate = 0.8;
-  const v = speechSynthesis.getVoices().find(x => /zh[-_]TW/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^zh/i.test(x.lang));
+  u.lang = 'zh-TW'; u.rate = 0.9; u.volume = voiceVol();
+  // 台灣國語優先，而且優先用自然語音（例如 Edge 的 HsiaoChen／YunJhe Online (Natural)）
+  const vs = speechSynthesis.getVoices(), tw = vs.filter(x => /zh[-_]TW/i.test(x.lang));
+  const v = tw.find(isNatural) || tw[0] || vs.find(x => /^zh/i.test(x.lang) && isNatural(x)) || vs.find(x => /^zh/i.test(x.lang));
   if (v) u.voice = v;
   speechSynthesis.speak(u);
 }

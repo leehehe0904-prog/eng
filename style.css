@@ -847,3 +847,8 @@ body {
   .road i.cur, .mascot .m-body, .qcard.enter, .qcard.enter .opt, .opt.right, .qcard.oops, .feedback, .say-bub.pop, .combo.pop, .sc.bump, .big-stars span.on { animation: none !important; }
   .fly-star { transition: none; }
 }
+
+/* ---------- 語音設定：音量 ---------- */
+.modal .vol-row, .vol-row { display: flex; align-items: center; gap: 10px; }
+.vol-row input[type=range] { flex: 1; width: auto; min-width: 0; accent-color: #845ef7; height: 28px; }
+.vol-n { min-width: 46px; text-align: right; color: #5f3dc4; }
